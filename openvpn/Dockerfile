@@ -1,19 +1,15 @@
-# Define build arguments for version tags, installation paths, and configurations
 ARG UBUNTU_VERSION=24.04
-ARG OPENSSL_TAG=openssl-3.4.0
-ARG LIBOQS_TAG=0.13.0
-ARG OQSPROVIDER_TAG=0.9.0
-ARG OPENVPN_TAG=v2.6.14
+ARG OPENSSL_TAG=openssl-3.6.5
+ARG LIBOQS_TAG=0.16.0
+ARG OQSPROVIDER_TAG=0.12.0
+ARG OPENVPN_TAG=v2.7.9
 ARG INSTALLDIR=/opt/oqssa
 ARG OPENVPNDIR=/home/openvpn
-
-# Specify supported key encapsulation mechanisms (KEM) algorithms
-ARG KEM_ALGLIST="mlkem768:p384_mlkem768"
+ARG KEM_ALGLIST=x25519_frodo640aes
+ARG MAKE_DEFINES=-j4
 
 # Stage 1: Build - Compile and assemble all necessary components and dependencies
 FROM ubuntu:${UBUNTU_VERSION} AS intermediate
-
-LABEL version="4"
 
 ARG OPENSSL_TAG
 ARG LIBOQS_TAG
@@ -22,14 +18,18 @@ ARG OPENVPN_TAG
 ARG INSTALLDIR
 ARG KEM_ALGLIST
 ARG OPENVPNDIR
+ARG MAKE_DEFINES
 
 ENV DEBIAN_FRONTEND=noninteractive
-ENV OPENSSL3_DIR=${INSTALLDIR}
+ENV PATH="${INSTALLDIR}/bin:${PATH}"
+ENV LD_LIBRARY_PATH="${INSTALLDIR}/lib"
+ENV OPENSSL_CONF="${INSTALLDIR}/ssl/openssl.cnf"
+ENV OPENSSL_MODULES="${INSTALLDIR}/lib/ossl-modules"
 
 # Install required build tools and system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-            libtool automake autoconf cmake ninja-build ca-certificates \
-            make openssl libssl-dev pkg-config libcap-ng-dev \
+            build-essential perl libtool automake autoconf cmake ninja-build ca-certificates \
+            pkg-config libcap-ng-dev \
             git net-tools liblzo2-dev \
              libpam0g-dev python3-docutils \
             libnl-3-dev libnl-genl-3-dev  \
@@ -42,37 +42,41 @@ RUN git clone --depth 1 --branch ${LIBOQS_TAG} https://github.com/open-quantum-s
     git clone --depth 1 --branch ${OQSPROVIDER_TAG} https://github.com/open-quantum-safe/oqs-provider.git && \
     git clone --depth 1 --branch ${OPENVPN_TAG} https://github.com/OpenVPN/openvpn.git
 
-# Build and install liboqs
-WORKDIR /opt/liboqs/build
-RUN cmake -G"Ninja" ..  \
-    -DCMAKE_INSTALL_PREFIX=${INSTALLDIR} && ninja install
-
 # Build and install OpenSSL
 WORKDIR /opt/openssl
-RUN openssl_libdir='lib64' && if [ "$(uname -m)" = "aarch64" ]; then openssl_libdir='lib'; fi && \
-    LDFLAGS="-Wl,-rpath -Wl,${INSTALLDIR}/$openssl_libdir" ./config shared --prefix=${INSTALLDIR} && \
-    make -j"$(nproc)" && make install_sw install_ssldirs;
+RUN LDFLAGS="-Wl,-rpath,${INSTALLDIR}/lib" \
+    ./config shared --prefix=${INSTALLDIR} --libdir=lib && \
+    make ${MAKE_DEFINES} && make install_sw install_ssldirs
 
-# Set PATH to include the new OpenSSL binaries
-ENV PATH="${INSTALLDIR}/bin:${PATH}"
+# Build liboqs against the OpenSSL installed above, not Ubuntu's OpenSSL.
+WORKDIR /opt/liboqs/build
+RUN cmake -G Ninja .. -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=${INSTALLDIR} -DCMAKE_INSTALL_LIBDIR=lib \
+    -DCMAKE_PREFIX_PATH=${INSTALLDIR} -DOPENSSL_ROOT_DIR=${INSTALLDIR} && \
+    ninja -j4 install
 
 # Build, install, and configure the oqs-provider for OpenSSL integration
 WORKDIR /opt/oqs-provider
-RUN ln -s ../openssl . && \
-    openssl_libdir='lib64' && if [ "$(uname -m)" = "aarch64" ]; then openssl_libdir='lib'; fi && \
-    cmake -DOPENSSL_ROOT_DIR=${INSTALLDIR} -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${INSTALLDIR} -S . -B _build && \
-    cmake --build _build  && cp _build/lib/oqsprovider.so ${INSTALLDIR}/$openssl_libdir/ossl-modules && \
-    sed -i "s/default = default_sect/default = default_sect\noqsprovider = oqsprovider_sect/g" /opt/oqssa/ssl/openssl.cnf && \
-    sed -i "s/\[default_sect\]/\[default_sect\]\nactivate = 1\n\[oqsprovider_sect\]\nactivate = 1\n/g" /opt/oqssa/ssl/openssl.cnf && \
-    sed -i "s/providers = provider_sect/providers = provider_sect\nssl_conf = ssl_sect\n\n\[ssl_sect\]\nsystem_default = system_default_sect\n\n\[system_default_sect\]\nGroups = ${KEM_ALGLIST}\n/g" /opt/oqssa/ssl/openssl.cnf
+RUN cmake -S . -B _build -DCMAKE_BUILD_TYPE=Release \
+    -DOPENSSL_ROOT_DIR=${INSTALLDIR} -DCMAKE_PREFIX_PATH=${INSTALLDIR} && \
+    cmake --build _build -j4 && \
+    mkdir -p "${OPENSSL_MODULES}" && \
+    cp _build/lib/oqsprovider.so "${OPENSSL_MODULES}/"
+
+COPY openssl-oqs.cnf ${INSTALLDIR}/ssl/openssl.cnf
+RUN sed -i "s|@KEM_ALGLIST@|${KEM_ALGLIST}|" "${OPENSSL_CONF}" && \
+    openssl list -providers && \
+    openssl list -providers | grep -q oqsprovider
 
 # Build and install OpenVPN with the new OpenSSL
 WORKDIR /opt/openvpn
-RUN openssl_libdir='lib64' && if [ "$(uname -m)" = "aarch64" ]; then openssl_libdir='lib'; fi && \
-    libtoolize --force && aclocal && autoheader && \
-    automake --force-missing --add-missing && autoconf && \
-    CFLAGS="-I$OPENSSL3_DIR/include -Wl,-rpath=$OPENSSL3_DIR/$openssl_libdir -L$OPENSSL3_DIR/$openssl_libdir" ./configure --prefix=${INSTALLDIR} --disable-lz4 && \
-    make -j"$(nproc)" && make check && make install
+RUN autoreconf -fi && \
+    PKG_CONFIG_PATH="${INSTALLDIR}/lib/pkgconfig" \
+    CPPFLAGS="-I${INSTALLDIR}/include" \
+    LDFLAGS="-L${INSTALLDIR}/lib -Wl,-rpath,${INSTALLDIR}/lib" \
+    ./configure --prefix=${INSTALLDIR} --disable-lz4 && \
+    make ${MAKE_DEFINES} && make check && make install && \
+    ldd "${INSTALLDIR}/sbin/openvpn" | grep "${INSTALLDIR}/lib/libssl.so"
 
 # Stage 2: Runtime - Create a lightweight image with essential binaries and configurations
 FROM ubuntu:${UBUNTU_VERSION}
@@ -82,7 +86,7 @@ ARG OPENVPNDIR
 
 # Install essential runtime tools and libraries
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    liblzo2-2 libnl-3-200 libnl-genl-3-200 \
+    liblzo2-2 libnl-3-200 libnl-genl-3-200 libcap-ng0 \
     procps net-tools iputils-ping ca-certificates \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
@@ -94,11 +98,14 @@ COPY --from=intermediate ${INSTALLDIR} ${INSTALLDIR}
 
 # Set PATH to include OpenSSL and OpenVPN binaries
 ENV PATH="${INSTALLDIR}/bin:${INSTALLDIR}/sbin:${PATH}"
+ENV LD_LIBRARY_PATH="${INSTALLDIR}/lib"
+ENV OPENSSL_CONF="${INSTALLDIR}/ssl/openssl.cnf"
+ENV OPENSSL_MODULES="${INSTALLDIR}/lib/ossl-modules"
 
 # Copy configuration files and scripts
 COPY serverstart.sh ${INSTALLDIR}/bin
 COPY clientstart.sh ${INSTALLDIR}/bin
-COPY openvpn-openssl.cnf ${OPENVPNDIR}
+COPY cert-extensions.cnf ${OPENVPNDIR}
 COPY server.config ${OPENVPNDIR}
 COPY client.config ${OPENVPNDIR}
 COPY createcerts_and_config.sh ${INSTALLDIR}/bin

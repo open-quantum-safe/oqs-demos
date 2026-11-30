@@ -1,74 +1,47 @@
-## Purpose 
+# Running the OpenVPN demo manually
 
-This is an [OpenVPN](https://openvpn.net) docker image with the [OQS OpenSSL 3 provider](https://github.com/open-quantum-safe/oqs-provider), which allows openvpn to perform quantum-safe key exchange via TLS 1.3.
+Build the image as shown in [README.md](README.md), then run these commands on a Linux Docker host. The server and client share demo certificates through a Docker volume. Both use the same Docker network so the client can resolve the server name.
 
-If you built the docker image yourself following the instructions [here](https://github.com/open-quantum-safe/oqs-demos/tree/main/openvpn), exchange the  name of the image from 'openquantumsafe/openvpn' in the examples below suitably.
+```sh
+OQS_IMAGE=oqs-openvpn
+OQS_DATA=oqs-openvpn-demo-data
+OQS_NETWORK=oqs-openvpn-demo-net
+OQS_SERVER=oqsopenvpnserver
+OQS_CLIENT=oqsopenvpnclient
 
-## Quick start 
+docker volume create "$OQS_DATA"
+docker network create "$OQS_NETWORK"
 
-Assuming Docker is [installed](https://docs.docker.com/install) the following command 
+docker run --rm -v "$OQS_DATA:/config/openvpn" \
+  -e "SERVERFQDN=$OQS_SERVER" -e "CLIENTFQDN=$OQS_CLIENT" \
+  "$OQS_IMAGE" sh -c 'cd /config/openvpn && createcerts_and_config.sh'
 
-```
-docker run -v $OQS_DATA:/etc/openvpn -d -p 1194:1194/udp --cap-add=NET_ADMIN openquantumsafe/openvpn
-```
+docker run -d --name "$OQS_SERVER" --network "$OQS_NETWORK" \
+  -v "$OQS_DATA:/etc/openvpn" --cap-add=NET_ADMIN --device /dev/net/tun \
+  "$OQS_IMAGE"
 
-will start up the QSC-enabled openvpn server running and listening for quantum-safe crypto protected TLS 1.3 connections on port 1194.
+docker run -d --name "$OQS_CLIENT" --network "$OQS_NETWORK" \
+  -v "$OQS_DATA:/etc/openvpn" --cap-add=NET_ADMIN --device /dev/net/tun \
+  "$OQS_IMAGE" clientstart.sh
 
-The docker volume referred-to by the variable `OQS_DATA` needs to be populated with certificates and OpenVPN configuration information as appropriate for setting up a PQ-protected OpenVPN connection.
-
-The required scripting for generating all keys, certificates and configuration files is also contained in the image and can be run as follows:
-
-    docker run -e OQSSIGALG=$OQS_SIGALG -e SERVERFQDN=$OQS_SERVER -e CLIENTFQDN=$OQS_CLIENT -v $OQS_DATA:/config/openvpn --rm openquantumsafe/openvpn sh -c "cd /config/openvpn && createcerts_and_config.sh"
-
-This generates all required configuration information into the docker volume. The mandatory environment variables `SERVERFQDN` and `CLIENTFQDN` must contain the FQDN of the server and the client respectively running the instance. The optional environment variable `OQSSIGALG` may contain the name of any of the [supported OQS PQ signature algorithms](https://github.com/open-quantum-safe/oqs-provider#algorithms); if not set, the default value "mldsa65" is used for creation of client and server keys and certificates.
-
-Additionally, information for connecting to the server is generated into the file `/etc/openvpn/client.config` and can be used to connect to the server.
-
-If you try this on your local computer, all required steps for installing client and server into a docker image in its own docker network are thus :
-
-```
-export OQS_DATA="ovpn-data-oqstest"
-
-export OQS_NETWORK="oqsopenvpntestnet"
-
-export OQS_SERVER="oqsopenvpnserver"
-
-export OQS_CLIENT="oqsopenvpnclient"
-
-docker volume create --name $OQS_DATA
-docker network create $OQS_NETWORK
-
-docker run -e SERVERFQDN=$OQS_SERVER -e CLIENTFQDN=$OQS_CLIENT -v $OQS_DATA:/config/openvpn --rm openquantumsafe/openvpn sh -c "cd /config/openvpn && createcerts_and_config.sh"
-
-docker run --rm --name $OQS_SERVER --net $OQS_NETWORK -v $OQS_DATA:/etc/openvpn -d --cap-add=NET_ADMIN openquantumsafe/openvpn 
-docker run --rm --name $OQS_CLIENT --net $OQS_NETWORK -v $OQS_DATA:/etc/openvpn --cap-add=NET_ADMIN -it openquantumsafe/openvpn clientstart.sh
-
-docker kill $OQS_SERVER $OQS_CLIENT
-docker network rm $OQS_NETWORK
-docker volume rm $OQS_DATA
-
+docker logs "$OQS_CLIENT"
+docker exec "$OQS_CLIENT" ping -c 2 192.168.255.1
 ```
 
-The last three commands clean up all data structures established.
+The successful ping crosses the OpenVPN tunnel. The server's tunnel address is `192.168.255.1`. To clean up:
 
-## Advanced usage options
+```sh
+docker rm -f "$OQS_CLIENT" "$OQS_SERVER"
+docker network rm "$OQS_NETWORK"
+docker volume rm "$OQS_DATA"
+```
 
-The docker image has been pre-configured to use the quantum-safe crypto (QSC) algorithm family "ML-KEM" for key establishment. For TLS1.3 handshaking, the QSC algorithm "mldsa65" is configured by default, but for both algorithm types, any plain or hybrid QSC algorithm can be selected. For the full list of supported OQS KEM and signature algorithms see [here](https://github.com/open-quantum-safe/oqs-provider#algorithms).
+The certificate generator refuses to overwrite an existing certificate or configuration file. Use a fresh volume for another run, or remove the demo volume after stopping both containers. It creates a CA key in the volume without a passphrase, so keep this example's volume private.
 
-### TLS_GROUPS
+## Choosing algorithms
 
-In order to change the list of algorithms, simply set the environment variable "TLS_GROUPS" to a list of desired algorithms, e.g.:
+`OQSSIGALG` controls certificate generation; the default is `mayo2`. Set it on the certificate-generation `docker run` command, for example `-e OQSSIGALG=mldsa65`, before the image name.
 
-    docker run -e TLS_GROUPS=p384_frodo976aes:mlkem768 --rm --name $OQS_SERVER --net $OQS_NETWORK -v $OQS_DATA:/etc/openvpn -d --cap-add=NET_ADMIN openquantumsafe/openvpn
+`TLS_GROUPS` controls the group list on **both** running peers; the default is `x25519_frodo640aes`. To choose a different provider group, add the same `-e TLS_GROUPS=<group>` option to both server and client `docker run` commands. The Docker image also configures its OpenSSL default group through the `KEM_ALGLIST` build argument. See the provider's [algorithm list](https://github.com/open-quantum-safe/oqs-provider/blob/main/ALGORITHMS.md) for supported names.
 
-### OQSSIGALG
-
-In order to change the signature algorithm used for performing the TLS authentication, the environment variable "OQSSIGALG" can be set to trigger creation of the required keys and certificates for the TLS1.3 handshake, e.g.:
-
-    docker run -e OQSSIGALG=p521_mldsa87 -e SERVERFQDN=$OQS_SERVER -e CLIENTFQDN=$OQS_CLIENT -v $OQS_DATA:/config/openvpn --rm openquantumsafe/openvpn sh -c "cd /config/openvpn && createcerts_and_config.sh"
-
-## Disclaimer
-
-[THIS IS NOT FIT FOR PRODUCTION USE](https://github.com/open-quantum-safe/liboqs#limitations-and-security).
-
-Most notably, the CA key is not protected by a password and thus accessible to anyone with access to the docker volume.
+The configurations require TLS 1.3 and validate distinct server and client certificate purposes. `mayo2` is used to sign demo certificates; it does not replace the OpenVPN data channel cipher.
