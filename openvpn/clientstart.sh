@@ -9,4 +9,8 @@ for file in ca_cert.crt client_cert.crt client_key.key client.config; do
     fi
 done
 
-exec openvpn --config client.config --tls-groups "${TLS_GROUPS:-x25519_frodo640aes}"
+if [ -n "${TLS_GROUPS:-}" ]; then
+    exec openvpn --config client.config --tls-groups "$TLS_GROUPS"
+fi
+
+exec openvpn --config client.config

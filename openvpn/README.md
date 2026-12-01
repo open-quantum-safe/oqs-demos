@@ -13,7 +13,7 @@ docker build -t oqs-openvpn .
 sh ./test.sh oqs-openvpn
 ```
 
-The test accepts optional image, signature algorithm, and TLS group arguments:
+The test accepts optional image, signature algorithm, and a single TLS group as arguments. It checks the negotiated group in the OpenVPN client log:
 
 ```sh
 sh ./test.sh oqs-openvpn mayo2 x25519_frodo640aes
@@ -21,12 +21,14 @@ sh ./test.sh oqs-openvpn mayo2 x25519_frodo640aes
 
 It removes the temporary containers, network, and certificate volume when it exits. If your account cannot access the Docker daemon, run both commands with the Docker permissions used on your machine.
 
+The test has only been exercised on Linux. The dedicated CI workflow builds and tests on Linux x86_64 and arm64; macOS and Windows Docker hosts have not been tested.
+
 See [USAGE.md](USAGE.md) for manual server and client commands.
 
 ## Build options
 
-The Dockerfile accepts `OPENVPN_TAG`, `OPENSSL_TAG`, `LIBOQS_TAG`, `OQSPROVIDER_TAG`, `UBUNTU_VERSION`, `KEM_ALGLIST`, and `MAKE_DEFINES` as `--build-arg` values. `KEM_ALGLIST` is a colon-separated OpenSSL TLS group preference list; its default is `x25519_frodo640aes`. `MAKE_DEFINES` defaults to `-j4`.
+The Dockerfile accepts `OPENVPN_TAG`, `OPENSSL_TAG`, `LIBOQS_TAG`, `OQSPROVIDER_TAG`, `UBUNTU_VERSION`, `KEM_ALGLIST`, and `MAKE_DEFINES` as `--build-arg` values. `KEM_ALGLIST` is a colon-separated OpenSSL TLS group preference list used by OpenVPN when `TLS_GROUPS` is unset; its default is `x25519_frodo640aes`. `MAKE_DEFINES` defaults to `-j4`.
 
 For example, the integration workflow can use the current liboqs and provider branches with `--build-arg LIBOQS_TAG=main --build-arg OQSPROVIDER_TAG=main`. Check the provider's [algorithm list](https://github.com/open-quantum-safe/oqs-provider/blob/main/ALGORITHMS.md) before selecting another group or signature algorithm.
 
-This image is a test demo, not a production VPN deployment. See the [liboqs limitations](https://github.com/open-quantum-safe/liboqs#limitations-and-security).
+This image is an experimental demo, not a production VPN deployment. See the [liboqs limitations](https://github.com/open-quantum-safe/liboqs#limitations-and-security).

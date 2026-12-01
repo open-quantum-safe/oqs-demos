@@ -4,6 +4,12 @@ set -eu
 image=${1:-oqs-openvpn}
 sigalg=${2:-mayo2}
 group=${3:-x25519_frodo640aes}
+case "$group" in
+    *:*)
+        echo 'The integration test accepts one TLS group so it can check the negotiated group exactly' >&2
+        exit 2
+        ;;
+esac
 suffix="$(date +%s)-$$"
 volume="oqs-openvpn-data-$suffix"
 network="oqs-openvpn-net-$suffix"
@@ -53,8 +59,10 @@ attempt=0
 while [ "$attempt" -lt 45 ]; do
     if docker logs "$server" 2>&1 | grep -q 'Initialization Sequence Completed' && \
        docker logs "$client" 2>&1 | grep -q 'Initialization Sequence Completed' && \
+       docker logs "$client" 2>&1 | grep -Fq 'Control Channel: TLSv1.3' && \
+       docker logs "$client" 2>&1 | grep -Fiq "key agreement: $group" && \
        docker exec "$client" ping -c 1 -W 2 192.168.255.1 >/dev/null 2>&1; then
-        echo "OpenVPN TLS 1.3 ($group, $sigalg) and tunnel traffic passed."
+        echo "OpenVPN TLS 1.3 negotiated $group, verified $sigalg certificates, and passed tunnel traffic."
         exit 0
     fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$server" 2>/dev/null || true)" != true ] || \
