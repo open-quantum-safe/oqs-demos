@@ -122,3 +122,7 @@ docker run --rm --name oqs-haproxy -p 4433:4433 \
 ```
 
 Use a complete, valid `haproxy.cfg` in that directory. If you set `KEM_ALG` at startup, the configuration mount must be writable because the startup script edits its `curves` setting.
+
+## Disclaimer
+
+[THIS IS NOT FIT FOR PRODUCTIVE USE](https://github.com/open-quantum-safe/oqs-provider#component-disclaimer).
