@@ -1,84 +1,78 @@
-#!/bin/bash
+#!/bin/sh
+set -eu
 
-# name of OQS signature algorithm to use for TLS auth key/certs
-export OQS_SIGALG="p521_falcon1024"
+image=${1:-oqs-openvpn}
+sigalg=${2:-mayo2}
+group=${3:-x25519_frodo640aes}
+case "$group" in
+    *:*)
+        echo 'The integration test accepts one TLS group so it can check the negotiated group exactly' >&2
+        exit 2
+        ;;
+esac
+suffix="$(date +%s)-$$"
+volume="oqs-openvpn-data-$suffix"
+network="oqs-openvpn-net-$suffix"
+server="oqs-openvpn-server-$suffix"
+client="oqs-openvpn-client-$suffix"
 
-# name of volume to contain all certs and configs
-export OQS_DATA="ovpn-data-oqstest"
-
-# name of docker network to use for testing
-export OQS_NETWORK="oqsopenvpntestnet"
-
-# DNS name of test server
-export OQS_SERVER="oqsopenvpnserver"
-
-# DNS name of test client
-export OQS_CLIENT="oqsopenvpnclient"
-
-# name of docker image to run
-export OQS_OPENVPN_DOCKERIMAGE="oqs-openvpn"
-
-if [ ! -z "$1" ]; then
-    export OQS_SIGALG=$1
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    echo "Docker image '$image' is missing; build it before running this test" >&2
+    exit 1
 fi
 
-RC=0
+cleanup() {
+    result=$?
+    trap - 0
+    if [ "$result" -ne 0 ]; then
+        echo 'OpenVPN test failed; server and client logs:' >&2
+        docker logs "$server" >&2 || true
+        docker logs "$client" >&2 || true
+    fi
+    docker rm -f "$client" "$server" >/dev/null 2>&1 || true
+    docker network rm "$network" >/dev/null 2>&1 || true
+    docker volume rm "$volume" >/dev/null 2>&1 || true
+    exit "$result"
+}
+trap cleanup 0
 
-echo "Creating test volume $OQS_DATA and test network $OQS_NETWORK"
-docker volume create --name $OQS_DATA && docker network create $OQS_NETWORK
+docker volume create "$volume" >/dev/null
+docker network create "$network" >/dev/null
 
-if [ $? -ne 0 ]; then
-   echo "Could not create volume and network. Exiting."
-   exit 1
-fi
-echo "Test volume $OQS_DATA and test network $OQS_NETWORK created successfully"
+docker run --rm -v "$volume:/config/openvpn" \
+    -e "OQSSIGALG=$sigalg" -e "SERVERFQDN=$server" -e "CLIENTFQDN=$client" \
+    "$image" sh -c 'cd /config/openvpn && createcerts_and_config.sh'
 
-# use docker image to create certs and openvpn config
-echo "Creating test certs and config"
-docker run -e OQSSIGALG=$OQS_SIGALG -e SERVERFQDN=$OQS_SERVER -e CLIENTFQDN=$OQS_CLIENT -v $OQS_DATA:/config/openvpn --rm $OQS_OPENVPN_DOCKERIMAGE sh -c "cd /config/openvpn && createcerts_and_config.sh"
+docker run --rm -v "$volume:/config/openvpn" "$image" sh -c \
+    'openssl list -providers | grep oqsprovider && \
+     openssl verify -CAfile /config/openvpn/ca_cert.crt -purpose sslserver /config/openvpn/server_cert.crt && \
+     openssl verify -CAfile /config/openvpn/ca_cert.crt -purpose sslclient /config/openvpn/client_cert.crt'
 
-if [ $? -ne 0 ]; then
-   echo "Could not create certs and config correctly. Exiting."
-   RC=1
-fi
-echo "Test certs and config created successfully"
+docker run -d --name "$server" --network "$network" \
+    -v "$volume:/etc/openvpn" --cap-add=NET_ADMIN --device /dev/net/tun \
+    -e "TLS_GROUPS=$group" "$image" >/dev/null
+docker run -d --name "$client" --network "$network" \
+    -v "$volume:/etc/openvpn" --cap-add=NET_ADMIN --device /dev/net/tun \
+    -e "TLS_GROUPS=$group" "$image" clientstart.sh >/dev/null
 
-echo "Starting test openvpn server and client"
-# OQS server & test client:
-if [ -z "$2" ]; then
-   # use default TLS_GROUPS
-   docker run --rm --name $OQS_SERVER --net $OQS_NETWORK -v $OQS_DATA:/etc/openvpn -d --cap-add=NET_ADMIN --cap-add=MKNOD --device /dev/net/tun $OQS_OPENVPN_DOCKERIMAGE
-   docker run --rm --name $OQS_CLIENT --net $OQS_NETWORK -v $OQS_DATA:/etc/openvpn --cap-add=NET_ADMIN --cap-add=MKNOD --device /dev/net/tun -d $OQS_OPENVPN_DOCKERIMAGE clientstart.sh
-else
-   # assume the first parameter to be (a list of) TLS_GROUPS to be utilized:
-   docker run -e TLS_GROUPS=$2 --rm --name $OQS_SERVER --net $OQS_NETWORK -v $OQS_DATA:/etc/openvpn -d --cap-add=NET_ADMIN --cap-add=MKNOD --device /dev/net/tun oqs-openvpn
-   docker run -e TLS_GROUPS=$2 --rm --name $OQS_CLIENT --net $OQS_NETWORK -v $OQS_DATA:/etc/openvpn --cap-add=NET_ADMIN --cap-add=MKNOD --device /dev/net/tun -d oqs-openvpn clientstart.sh
-fi
+attempt=0
+while [ "$attempt" -lt 45 ]; do
+    if docker logs "$server" 2>&1 | grep -q 'Initialization Sequence Completed' && \
+       docker logs "$client" 2>&1 | grep -q 'Initialization Sequence Completed' && \
+       docker logs "$client" 2>&1 | grep -Fq 'Control Channel: TLSv1.3' && \
+       docker logs "$client" 2>&1 | grep -Fiq "key agreement: $group" && \
+       docker exec "$client" ping -c 1 -W 2 192.168.255.1 >/dev/null 2>&1; then
+        echo "OpenVPN TLS 1.3 negotiated $group, verified $sigalg certificates, and passed tunnel traffic."
+        exit 0
+    fi
+    if [ "$(docker inspect -f '{{.State.Running}}' "$server" 2>/dev/null || true)" != true ] || \
+       [ "$(docker inspect -f '{{.State.Running}}' "$client" 2>/dev/null || true)" != true ]; then
+        echo 'OpenVPN server or client exited before tunnel traffic succeeded' >&2
+        exit 1
+    fi
+    attempt=$((attempt + 1))
+    sleep 2
+done
 
-# Allow time to start up
-sleep 3
-echo "Startup completed, checking initialization worked OK"
-# Check that initialization went OK for both server and client:
-docker logs $OQS_SERVER | grep "Initialization Sequence Completed"
-if [ $? -ne 0 ]; then
-   echo "Error initializing server."
-   RC=1
-fi
-docker logs $OQS_CLIENT | grep "Initialization Sequence Completed"
-if [ $? -ne 0 ]; then
-   echo "Error initializing client."
-   RC=1
-fi
-
-# cleanup
-docker kill $OQS_SERVER $OQS_CLIENT
-docker network rm $OQS_NETWORK
-# Allow time to clean data structures
-sleep 3
-docker volume rm $OQS_DATA
-if [ $RC -eq 0 ]; then
-   echo "Test completed successfully"
-else
-   echo "Test failed."
-fi
-exit $RC
+echo 'Timed out waiting for OpenVPN initialization and tunnel traffic' >&2
+exit 1

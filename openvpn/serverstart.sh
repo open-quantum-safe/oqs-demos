@@ -1,26 +1,16 @@
-#!/bin/bash
-
-# Location of config files
+#!/bin/sh
+set -eu
 cd /etc/openvpn
 
-# KEMs chosen will be taken from the system-wide openssl.cnf file
-# overrule the colon-separated list by using the option --tls-groups
+for file in ca_cert.crt server_cert.crt server_key.key server.config; do
+    if [ ! -f "$file" ]; then
+        echo "Missing /etc/openvpn/$file; run createcerts_and_config.sh first" >&2
+        exit 1
+    fi
+done
 
-# if env var not set, chose default certificate signature algorithm
-if [ -z "$OQSIGALG" ]; then
-   OQSSIGALG="mldsa65"
+if [ -n "${TLS_GROUPS:-}" ]; then
+    exec openvpn --config server.config --tls-groups "$TLS_GROUPS"
 fi
 
-if [ ! -f ca_cert.crt ]; then
-    echo "CA file missing. Generating using $OQSSIGALG as signature algorithm..."
-    createcerts_and_config.sh $OQSSIGALG
-fi
-
-if [ -z "$TLS_GROUPS" ]; then
-    openvpn --config server.config 
-else
-    openvpn --config server.config --tls-groups $TLS_GROUPS
-fi
-
-
-
+exec openvpn --config server.config

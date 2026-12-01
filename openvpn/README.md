@@ -1,49 +1,34 @@
-## Purpose 
+# OpenVPN with post-quantum TLS
 
-This directory contains a Dockerfile that builds [OpenVPN](https://openvpn.net) with the [OQS OpenSSL 3 provider](https://github.com/open-quantum-safe/oqs-provider), which configures openvpn to perform quantum-safe TLS 1.3 handshakes (KEM for key establishment and X.509 certificates/keys for mutual authentication).
+This demo builds OpenVPN against OpenSSL and [oqs-provider](https://github.com/open-quantum-safe/oqs-provider). Its default TLS 1.3 control channel uses the provider's `x25519_frodo640aes` hybrid key exchange and `mayo2` certificates for mutual authentication. The VPN data channel uses OpenVPN's normal negotiated cipher; the post-quantum algorithms protect its TLS key exchange and authentication.
 
-## Getting started
+The Dockerfile pins OpenVPN 2.7.9, OpenSSL 3.6.5, liboqs 0.16.0, and oqs-provider 0.12.0. The test creates a temporary Docker network and certificate volume, starts both peers, checks their certificates, and pings the server through the tunnel.
 
-[Install Docker](https://docs.docker.com/install) and run the following commands in this directory:
+## Build and test
 
-1. `docker build -t oqs-openvpn .` 
-2. `sh ./test.sh`
+On a Linux host with Docker and `/dev/net/tun` available, run from this directory:
 
-This will create an image for creating configurations, keys and certificates as well as running openvpn server(s) and client(s) within a docker network performing a quantum-safe key exchange via the Kyber768 (plain and hybrid) KEM algorithm. Any of the other [supported quantum safe KEM algorithms](https://github.com/open-quantum-safe/oqs-provider#algorithms) can be set via the parameter `--tls-groups` in the server and client startup scripts, e.g., by setting the "TLS_GROUPS" environment variable.
+```sh
+docker build -t oqs-openvpn .
+sh ./test.sh oqs-openvpn
+```
 
-Please note that the test script has only been tested to operate OK on Linux.
+The test accepts optional image, signature algorithm, and a single TLS group as arguments. It checks the negotiated group in the OpenVPN client log:
 
+```sh
+sh ./test.sh oqs-openvpn mayo2 x25519_frodo640aes
+```
 
-## Usage
+It removes the temporary containers, network, and certificate volume when it exits. If your account cannot access the Docker daemon, run both commands with the Docker permissions used on your machine.
 
-Complete information how to use the image is [available in the separate file USAGE.md](USAGE.md).
+The test has only been exercised on Linux. The dedicated CI workflow builds and tests on Linux x86_64 and arm64; macOS and Windows Docker hosts have not been tested.
+
+See [USAGE.md](USAGE.md) for manual server and client commands.
 
 ## Build options
 
-The Dockerfile provided allows for some customization of the image built:
+The Dockerfile accepts `OPENVPN_TAG`, `OPENSSL_TAG`, `LIBOQS_TAG`, `OQSPROVIDER_TAG`, `UBUNTU_VERSION`, `KEM_ALGLIST`, and `MAKE_DEFINES` as `--build-arg` values. `KEM_ALGLIST` is a colon-separated OpenSSL TLS group preference list used by OpenVPN when `TLS_GROUPS` is unset; its default is `x25519_frodo640aes`. `MAKE_DEFINES` defaults to `-j4`.
 
-### LIBOQS_TAG
+For example, the integration workflow can use the current liboqs and provider branches with `--build-arg LIBOQS_TAG=main --build-arg OQSPROVIDER_TAG=main`. Check the provider's [algorithm list](https://github.com/open-quantum-safe/oqs-provider/blob/main/ALGORITHMS.md) before selecting another group or signature algorithm.
 
-Tag of `liboqs` release to be used. Default "main".
-
-### OQSPROVIDER_TAG
-
-Tag of `oqsprovider` release to be used. Default "main".
-
-### LIBOQS_BUILD_DEFINES
-
-This permits changing the build options for the underlying library with the quantum safe algorithms. All possible options are documented [here](https://github.com/open-quantum-safe/liboqs/wiki/Customizing-liboqs).
-
-By default, the image is built such as to have maximum portability regardless of CPU type and optimizations available, i.e. to run on the widest possible range of cloud machines.
-
-### MAKE_DEFINES
-
-Allow setting parameters to `make` operation, e.g., '-j nnn' where nnn defines the number of jobs run in parallel during build.
-
-The default is conservative and known not to overload normal machines. If one has a very powerful (many cores, >64GB RAM) machine, passing larger numbers (or only '-j' for maximum parallelism) speeds up building considerably.
-
-### KEM_ALGLIST
-
-Defines the list of QSC KEM algorithms to be supported by default. This value is colon separated and inserted into the system-wide `openssl.cnf` configuration file defining the behaviour of the OpenSSL3 library embedded into the OpenVPN code base.
-
-The default value is "mlkem768:p384_mlkem768". Any algorithm name(s) [supported by OQS OpenSSL 3 provider](https://github.com/open-quantum-safe/oqs-provider#algorithms) can be chosen instead.
+This image is an experimental demo, not a production VPN deployment. See the [liboqs limitations](https://github.com/open-quantum-safe/liboqs#limitations-and-security).
