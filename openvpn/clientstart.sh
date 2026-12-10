@@ -1,19 +1,19 @@
-#!/bin/bash
+#!/bin/sh
+set -eu
 
-# KEMs chosen will be taken from the system-wide openssl.cnf file
-# overrule the colon-separated list by using the option --tls-groups
-
-# Location of config files:
+# KEMs/TLS groups default to the system-wide openssl.cnf (Groups = ...);
+# override with a colon-separated list via TLS_GROUPS (--tls-groups).
 cd /etc/openvpn
 
-if [ ! -f ca_cert.crt ]; then
-    echo "CA not found. Exiting."
-    exit 1
-fi
+for file in ca_cert.crt client_cert.crt client_key.key client.config; do
+    if [ ! -f "$file" ]; then
+        echo "Missing /etc/openvpn/$file; run createcerts_and_config.sh first. Exiting." >&2
+        exit 1
+    fi
+done
 
-if [ -z "$TLS_GROUPS" ]; then
-    openvpn --config client.config
+if [ -n "${TLS_GROUPS:-}" ]; then
+    exec openvpn --config client.config --tls-groups "$TLS_GROUPS"
 else
-    openvpn --config client.config --tls-groups $TLS_GROUPS
+    exec openvpn --config client.config
 fi
-
