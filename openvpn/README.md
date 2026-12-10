@@ -1,8 +1,8 @@
 # OpenVPN with post-quantum TLS
 
-This demo builds OpenVPN against OpenSSL and [oqs-provider](https://github.com/open-quantum-safe/oqs-provider). Its default TLS 1.3 control channel uses the provider's `x25519_frodo640aes` hybrid key exchange and `mayo2` certificates for mutual authentication. The VPN data channel uses OpenVPN's normal negotiated cipher; the post-quantum algorithms protect its TLS key exchange and authentication.
+This demo builds OpenVPN against OpenSSL and [oqs-provider](https://github.com/open-quantum-safe/oqs-provider) with configurable KEM and signature algorithms for quantum-safe TLS 1.3 control-channel handshakes and mutual X.509 authentication. Experimental PQ algorithms (`x25519_frodo640aes` for key exchange and `mayo2` for certificates) are chosen as examples for the default configuration so that `oqs-provider` and `liboqs` are actively exercised. The VPN data channel uses OpenVPN's normal negotiated cipher; the post-quantum algorithms protect its TLS key exchange and authentication.
 
-The Dockerfile pins OpenVPN 2.7.9, OpenSSL 3.6.5, liboqs 0.16.0, and oqs-provider 0.12.0. The test creates a temporary Docker network and certificate volume, starts both peers, checks their certificates, and pings the server through the tunnel.
+The `Dockerfile` pins tested releases of OpenVPN, OpenSSL, liboqs, and oqs-provider (see its `ARG` defaults). The test creates a temporary Docker network and certificate volume, starts both peers, checks their certificates, and pings the server through the tunnel.
 
 ## Build and test
 
@@ -27,7 +27,11 @@ See [USAGE.md](USAGE.md) for manual server and client commands.
 
 ## Build options
 
-The Dockerfile accepts `OPENVPN_TAG`, `OPENSSL_TAG`, `LIBOQS_TAG`, `OQSPROVIDER_TAG`, `UBUNTU_VERSION`, `KEM_ALGLIST`, and `MAKE_DEFINES` as `--build-arg` values. `KEM_ALGLIST` is a colon-separated OpenSSL TLS group preference list used by OpenVPN when `TLS_GROUPS` is unset; its default is `x25519_frodo640aes`. `MAKE_DEFINES` defaults to `-j4`.
+The Dockerfile accepts `OPENVPN_TAG`, `OPENSSL_TAG`, `LIBOQS_TAG`, `OQSPROVIDER_TAG`, `UBUNTU_VERSION`, `KEM_ALGLIST`, `LIBOQS_BUILD_DEFINES`, and `MAKE_DEFINES` as `--build-arg` values:
+
+- `KEM_ALGLIST`: Colon-separated OpenSSL TLS group preference list used by OpenVPN when `TLS_GROUPS` is unset; defaults to `x25519_frodo640aes`.
+- `LIBOQS_BUILD_DEFINES`: CMake options passed when building `liboqs` (for example `-DOQS_OPT_TARGET=generic`); defaults to `-DOQS_DIST_BUILD=ON` for portable builds. See [Customizing liboqs](https://github.com/open-quantum-safe/liboqs/wiki/Customizing-liboqs).
+- `MAKE_DEFINES`: Flags passed to `make` during OpenSSL and OpenVPN builds; defaults to `-j4`.
 
 For example, the integration workflow can use the current liboqs and provider branches with `--build-arg LIBOQS_TAG=main --build-arg OQSPROVIDER_TAG=main`. Check the provider's [algorithm list](https://github.com/open-quantum-safe/oqs-provider/blob/main/ALGORITHMS.md) before selecting another group or signature algorithm.
 

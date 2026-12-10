@@ -6,6 +6,7 @@ ARG OPENVPN_TAG=v2.7.9
 ARG INSTALLDIR=/opt/oqssa
 ARG OPENVPNDIR=/home/openvpn
 ARG KEM_ALGLIST=x25519_frodo640aes
+ARG LIBOQS_BUILD_DEFINES="-DOQS_DIST_BUILD=ON"
 ARG MAKE_DEFINES=-j4
 
 # Stage 1: Build - Compile and assemble all necessary components and dependencies
@@ -18,6 +19,7 @@ ARG OPENVPN_TAG
 ARG INSTALLDIR
 ARG KEM_ALGLIST
 ARG OPENVPNDIR
+ARG LIBOQS_BUILD_DEFINES
 ARG MAKE_DEFINES
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -50,7 +52,7 @@ RUN LDFLAGS="-Wl,-rpath,${INSTALLDIR}/lib" \
 
 # Build liboqs against the OpenSSL installed above, not Ubuntu's OpenSSL.
 WORKDIR /opt/liboqs/build
-RUN cmake -G Ninja .. -DCMAKE_BUILD_TYPE=Release \
+RUN cmake -G Ninja .. ${LIBOQS_BUILD_DEFINES} -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=${INSTALLDIR} -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_PREFIX_PATH=${INSTALLDIR} -DOPENSSL_ROOT_DIR=${INSTALLDIR} && \
     ninja -j4 install

@@ -43,9 +43,26 @@ docker volume rm "$OQS_DATA"
 
 The certificate generator refuses to overwrite an existing certificate or configuration file. Use a fresh volume for another run, or remove the demo volume after stopping both containers.
 
+## Configuration options
+
+* `SERVERFQDN` (required for `createcerts_and_config.sh`): Hostname used as the server certificate CN and written into `client.config` as the `remote` target. Validated to contain only hostname characters (`A-Z`, `a-z`, `0-9`, `.`, `-`).
+* `CLIENTFQDN` (required for `createcerts_and_config.sh`): Hostname used as the client certificate CN.
+* `OQSSIGALG` (optional for `createcerts_and_config.sh`, default `mayo2`): Signature algorithm used to generate the CA, server, and client keys and certificates.
+* `TLS_GROUPS` (optional for `serverstart.sh` and `clientstart.sh`): Colon-separated OpenSSL TLS group list passed to `openvpn --tls-groups`, overriding the `KEM_ALGLIST` default baked into `openssl.cnf`.
+
+To avoid or fix common misconfigurations:
+
+* **Missing files at startup (`Missing /etc/openvpn/...`):** Run `createcerts_and_config.sh` in the shared volume before starting `serverstart.sh` or `clientstart.sh`.
+* **Existing files (`Refusing to overwrite existing ...`):** Remove and recreate the Docker volume (`docker volume rm "$OQS_DATA"`) before regenerating certificates or switching `OQSSIGALG`.
+* **Unsupported algorithm names:** Run `docker run --rm "$OQS_IMAGE" openssl list -signature-algorithms` for `OQSSIGALG` or `docker run --rm "$OQS_IMAGE" openvpn --show-groups` for `TLS_GROUPS`.
+* **Handshake failures with custom groups:** Ensure both the server and client share at least one mutually supported group in `TLS_GROUPS`.
+
 ## Choosing algorithms
 
-`OQSSIGALG` controls certificate generation; the default is `mayo2`. To try another supported signature algorithm, set it on the certificate-generation `docker run` command before the image name. For example, add `-e OQSSIGALG=mldsa65` to the command above. Use a fresh volume so the generator creates new certificates.
+`OQSSIGALG` controls certificate generation; the default is `mayo2`. To try another supported `oqs-provider` signature algorithm, set it on the certificate-generation `docker run` command before the image name—for example, add `-e OQSSIGALG=falcon512` to the command above—and use a fresh volume so the generator creates new certificates.
+
+> [!NOTE]
+> Standardized NIST algorithms such as `mldsa*` and `mlkem*` are implemented natively by OpenSSL 3.5+ in its `default` provider, which is activated ahead of `oqsprovider` in `openssl.cnf`. Selecting those algorithms exercises OpenSSL's built-in implementation and automatically bypasses `oqs-provider` and `liboqs` for that operation.
 
 `TLS_GROUPS` overrides the group list on **both** running peers. Without it, OpenVPN uses the image's OpenSSL default, set by the `KEM_ALGLIST` build argument (`x25519_frodo640aes` unless changed). Group names must be supported by the selected OpenSSL and oqs-provider versions; see the provider's [algorithm list](https://github.com/open-quantum-safe/oqs-provider/blob/main/ALGORITHMS.md).
 

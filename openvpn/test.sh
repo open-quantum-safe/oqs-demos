@@ -55,8 +55,11 @@ docker run -d --name "$client" --network "$network" \
     -v "$volume:/etc/openvpn" --cap-add=NET_ADMIN --device /dev/net/tun \
     -e "TLS_GROUPS=$group" "$image" clientstart.sh >/dev/null
 
+# Poll up to 90s (45 * 2s) so slow or emulated CI runners can finish, exiting as soon as the tunnel passes traffic.
+max_attempts=45
+poll_interval=2
 attempt=0
-while [ "$attempt" -lt 45 ]; do
+while [ "$attempt" -lt "$max_attempts" ]; do
     if docker logs "$server" 2>&1 | grep -q 'Initialization Sequence Completed' && \
        docker logs "$client" 2>&1 | grep -q 'Initialization Sequence Completed' && \
        docker logs "$client" 2>&1 | grep -Fq 'Control Channel: TLSv1.3' && \
@@ -71,7 +74,7 @@ while [ "$attempt" -lt 45 ]; do
         exit 1
     fi
     attempt=$((attempt + 1))
-    sleep 2
+    sleep "$poll_interval"
 done
 
 echo 'Timed out waiting for OpenVPN initialization and tunnel traffic' >&2
