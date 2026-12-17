@@ -29,6 +29,11 @@ See [USAGE.md](USAGE.md) for manual server and client commands.
 
 The Dockerfile accepts `OPENVPN_TAG`, `OPENSSL_TAG`, `LIBOQS_TAG`, `OQSPROVIDER_TAG`, `UBUNTU_VERSION`, `KEM_ALGLIST`, `LIBOQS_BUILD_DEFINES`, and `MAKE_DEFINES` as `--build-arg` values:
 
+- `UBUNTU_VERSION`: Ubuntu base image tag used for the build and runtime stages (see the `Dockerfile` for the default).
+- `OPENSSL_TAG`: Git tag or branch of [OpenSSL](https://github.com/openssl/openssl) to build (see the `Dockerfile` for the pinned default).
+- `LIBOQS_TAG`: Git tag or branch of [liboqs](https://github.com/open-quantum-safe/liboqs) to build (see the `Dockerfile` for the pinned default).
+- `OQSPROVIDER_TAG`: Git tag or branch of [oqs-provider](https://github.com/open-quantum-safe/oqs-provider) to build (see the `Dockerfile` for the pinned default).
+- `OPENVPN_TAG`: Git tag or branch of [OpenVPN](https://github.com/OpenVPN/openvpn) to build (see the `Dockerfile` for the pinned default).
 - `KEM_ALGLIST`: Colon-separated OpenSSL TLS group preference list used by OpenVPN when `TLS_GROUPS` is unset; defaults to `x25519_frodo640aes`.
 - `LIBOQS_BUILD_DEFINES`: CMake options passed when building `liboqs` (for example `-DOQS_OPT_TARGET=generic`); defaults to `-DOQS_DIST_BUILD=ON` for portable builds. See [Customizing liboqs](https://github.com/open-quantum-safe/liboqs/wiki/Customizing-liboqs).
 - `MAKE_DEFINES`: Flags passed to `make` during OpenSSL and OpenVPN builds; defaults to `-j4`.

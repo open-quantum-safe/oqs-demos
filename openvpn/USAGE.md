@@ -93,7 +93,7 @@ The line also reports the TLS version. To force one post-quantum group, allow on
 sh ./test.sh "$OQS_IMAGE" mayo2 x25519_frodo640aes
 ```
 
-Try another supported group by replacing the third argument. The test uses a new certificate volume for each run and removes it afterwards. To see which groups the image makes available, run `docker run --rm "$OQS_IMAGE" openvpn --show-groups`. This lists supported groups; it does not report the group negotiated by an existing connection. The configurations require TLS 1.3 and validate distinct server and client certificate purposes; the client also checks the server certificate's common name against its configured server name. By default, `mayo2` signs the demo certificates. Changing `OQSSIGALG` changes their signature algorithm, while the OpenVPN data channel continues to use its negotiated symmetric cipher.
+Here, the second argument sets the signature algorithm (`OQSSIGALG`, passed explicitly as `mayo2` here and also the default if omitted) and the third sets the TLS group (`x25519_frodo640aes`); replace either argument to test other supported algorithms. The test uses a new certificate volume for each run and removes it afterwards. To see which groups the image makes available, run `docker run --rm "$OQS_IMAGE" openvpn --show-groups`. This lists supported groups; it does not report the group negotiated by an existing connection. The configurations require TLS 1.3 and validate distinct server and client certificate purposes; the client also checks the server certificate's common name against its configured server name, while the OpenVPN data channel continues to use its negotiated symmetric cipher.
 
 ## Disclaimer
 
