@@ -11,7 +11,7 @@ This image has a built-in non-root user to permit execution without particular [
 Assuming Docker is [installed](https://docs.docker.com/install) the following command 
 
 ```
-docker run -p 4433:4433 openquantumsafe/nginx
+docker run --rm -p 4433:4433 openquantumsafe/nginx
 ```
 
 will start up the QSC-enabled nginx running and listening for quantum-safe crypto protected TLS 1.3 connections on port 4433.
@@ -21,23 +21,23 @@ To retrieve a test page, a quantum-safe crypto client program is required. For t
 If you started the OQS-nginx image on a machine with a registered IP name the required command is simply
 
 ```
-docker run -it openquantumsafe/curl curl -k https://<ip-name-of-testmachine>:4433
+docker run --rm -it openquantumsafe/curl curl -k https://<ip-name-of-testmachine>:4433
 ```
 
 If you try this on your local computer, you need to execute both images within one docker network as follows:
 
 ```
 docker network create nginx-test
-docker run --network nginx-test --name oqs-nginx -p 4433:4433 openquantumsafe/nginx
-docker run --network nginx-test -it openquantumsafe/curl curl -k https://oqs-nginx:4433
+docker run --rm --network nginx-test --name oqs-nginx -p 4433:4433 openquantumsafe/nginx
+docker run --rm --network nginx-test -it openquantumsafe/curl curl -k https://oqs-nginx:4433
 ```
 
 ## Slightly more advanced usage options
 
-This nginx image supports all quantum-safe key exchange algorithms [presently supported by oqs-provider](https://github.com/open-quantum-safe/oqs-provider#algorithms). If you want to control which algorithm is actually used, you can request one from the list above to the curl command with the '--curves' parameter, e.g., requesting the hybrid Kyber768 variant:
+This nginx image supports all quantum-safe key exchange algorithms [presently supported by oqs-provider](https://github.com/open-quantum-safe/oqs-provider#algorithms). If you want to control which algorithm is actually used, you can request one from the list above to the curl command with the '--curves' parameter, e.g., requesting the hybrid ML-KEM-768 variant:
 
 ```
-docker run -it openquantumsafe/curl curl -k https://oqs-nginx:4433  --curves p384_kyber768
+docker run --rm --network nginx-test -it openquantumsafe/curl curl -k https://oqs-nginx:4433  --curves X25519MLKEM768
 ```
 
 
@@ -48,12 +48,12 @@ docker run -it openquantumsafe/curl curl -k https://oqs-nginx:4433  --curves p38
 If you want to adapt the docker image to your needs you may want to change the nginx configuration file. To facilitate this, you just need to mount your own 'nginx.conf' file into the image at the path `/opt/nginx/nginx-conf`. Assuming you stored your own file `nginx.conf` into a local folder named `nginx-conf` the required command would look like this:
 
 ```
-docker run -p 4433:4433 --name oqs-nginx -v `pwd`/nginx-conf:/opt/nginx/nginx-conf openquantumsafe/nginx
+docker run --rm -p 4433:4433 --name oqs-nginx -v `pwd`/nginx-conf:/opt/nginx/nginx-conf openquantumsafe/nginx
 ```
 
 ### openssl configuration
 
-Of particular interest is the environment variable `DEFAULT_GROUPS` as it can be used to change the set of the (quantum safe) cryptographic (KEM) algorithms supported by the nginx installation. By default (not setting `DEFAULT_GROUPS`), the plain and hybrid variants of the Kyber family as listed [here](https://github.com/open-quantum-safe/oqs-provider#algorithms) are enabled.
+Of particular interest is the environment variable `DEFAULT_GROUPS` as it can be used to change the set of the (quantum safe) cryptographic (KEM) algorithms supported by the nginx installation. By default (not setting `DEFAULT_GROUPS`), the plain and hybrid variants of the ML-KEM family as listed [here](https://github.com/open-quantum-safe/oqs-provider#algorithms) are enabled.
 
 Thus, in order to set up `nginx` to use the `frodo640aes` KEM the following command would do:
 
@@ -61,7 +61,7 @@ Thus, in order to set up `nginx` to use the `frodo640aes` KEM the following comm
 
 and the following command would test it
 
-    docker run --network nginx-test  -it openquantumsafe/curl curl -k https://oqs-nginx:4433  --curves frodo640aes
+    docker run --rm --network nginx-test  -it openquantumsafe/curl curl -k https://oqs-nginx:4433  --curves frodo640aes
 
 within the docker network established above.
 
@@ -70,7 +70,7 @@ within the docker network established above.
 The nginx logfiles are available in the docker-internal folder `/opt/nginx/logs`. Thus, if you want to look at them in the docker host, you can mount them into a local folder named 'nginx-logs' like this:
 
 ```
-docker run -p 4433:4433 -v `pwd`/nginx-logs:/opt/nginx/logs openquantumsafe/nginx
+docker run --rm -p 4433:4433 -v `pwd`/nginx-logs:/opt/nginx/logs openquantumsafe/nginx
 ```
 
 ### Validate server certificate
@@ -79,18 +79,18 @@ If you look carefully at the curl command above, you will notice the option `-k`
 
 1) Extract CA certificate to local file 'CA.crt': 
 
-    docker run -it openquantumsafe/nginx cat cacert/CA.crt > CA.crt
+    docker run --rm -it openquantumsafe/nginx cat /opt/nginx/cacert/CA.crt > CA.crt
 
 2) Make this certificate available to curl for verification
 
-    docker run -v `pwd`:/opt/cacert -it openquantumsafe/curl curl --cacert /opt/cacert/CA.crt https://<ip-name-of-testmachine>:4433
+    docker run --rm -v `pwd`:/opt/cacert -it openquantumsafe/curl curl --cacert /opt/cacert/CA.crt https://<ip-name-of-testmachine>:4433
 
 *Note*: This command will report a mismatch between the name of your machine and 'oqs-nginx', which is the name of the server built into the demo server certificate. Read below how to rectify this with your own server certificate.
 
 A completely successful call might require the use of a local docker-network where the server name is ensured to match the one encoded in the certificate:
 
 ```
-docker run --network nginx-test -v `pwd`:/opt/cacert -it openquantumsafe/curl curl --cacert /opt/cacert/CA.crt https://oqs-nginx:4433
+docker run --rm --network nginx-test -v `pwd`:/opt/cacert -it openquantumsafe/curl curl --cacert /opt/cacert/CA.crt https://oqs-nginx:4433
 ```
 
 ## Completely standalone deployment
@@ -98,7 +98,7 @@ docker run --network nginx-test -v `pwd`:/opt/cacert -it openquantumsafe/curl cu
 For ease of demonstration, the OQS-nginx image comes with a server and CA certificate preloaded. For a real deployment, the installation of server-specific certificates is required. Also this can be facilitated by mounting your own server key and certificate into the image at the path '/opt/nginx/pki'. Again, assuming server certificate and key are placed in a local folder named `server-pki` the startup command would look like this:
 
 ```
-docker run -p 4433:4433 -v `pwd`/server-pki:/opt/nginx/pki openquantumsafe/nginx
+docker run --rm -p 4433:4433 -v `pwd`/server-pki:/opt/nginx/pki openquantumsafe/nginx
 ```
 
 
@@ -108,26 +108,26 @@ For creating the required keys and certificates, an easy approach is to utilize 
 
 An example sequence is shown below, using 
 - 'falcon1024' for signing the CA certificate,
-- 'dilithium3' for signing the server certificate,
+- 'mldsa65' for signing the server certificate,
 - 'nginx.server.my.org' as the address of the server for which the certificate is intended.
 
-Instead of 'falcon1024' or 'dilithium3' any of the [quantum safe authentication algorithms presently supported](https://github.com/open-quantum-safe/oqs-provider#algorithms) can be used.
+Instead of 'falcon1024' or 'mldsa65' any of the [quantum safe authentication algorithms presently supported](https://github.com/open-quantum-safe/oqs-provider#algorithms) can be used.
 
 ```
 # create and enter directory to contain keys and certificates
 mkdir -p server-pki && cd server-pki
 
-# create CA key and certificate using qteslapi
-docker run -v `pwd`:/opt/tmp -it openquantumsafe/curl openssl req -x509 -new -newkey falcon1024 -keyout /opt/tmp/CA.key -out /opt/tmp/CA.crt -nodes -subj "/CN=oqstest CA" -days 365
+# create CA key and certificate using falcon1024
+docker run --rm -v `pwd`:/opt/tmp -it openquantumsafe/curl openssl req -x509 -new -newkey falcon1024 -keyout /opt/tmp/CA.key -out /opt/tmp/CA.crt -nodes -subj "/CN=oqstest CA" -days 365
 
-# create server key using dilithium3
-docker run -v `pwd`:/opt/tmp -it openquantumsafe/curl openssl req -new -newkey dilithium3 -keyout /opt/tmp/server.key -out /opt/tmp/server.csr -nodes -subj "/CN=nginx.server.my.org"
+# create server key using mldsa65
+docker run --rm -v `pwd`:/opt/tmp -it openquantumsafe/curl openssl req -new -newkey mldsa65 -keyout /opt/tmp/server.key -out /opt/tmp/server.csr -nodes -subj "/CN=nginx.server.my.org"
 
 # create server certificate
-docker run -v `pwd`:/opt/tmp -it openquantumsafe/curl openssl x509 -req -in /opt/tmp/server.csr -out /opt/tmp/server.crt -CA /opt/tmp/CA.crt -CAkey /opt/tmp/CA.key -CAcreateserial -days 365
+docker run --rm -v `pwd`:/opt/tmp -it openquantumsafe/curl openssl x509 -req -in /opt/tmp/server.csr -out /opt/tmp/server.crt -CA /opt/tmp/CA.crt -CAkey /opt/tmp/CA.key -CAcreateserial -days 365
 ```
 
-*Note*: You may want to leave away the `-nodes` option to the CA key generation command above to ensure the key is encrypted. You can then safe it for future use at another location.
+*Note*: You may want to leave away the `-nodes` option to the CA key generation command above to ensure the key is encrypted. You can then save it for future use at another location.
 
 ## Further options
 
@@ -136,7 +136,7 @@ docker run -v `pwd`:/opt/tmp -it openquantumsafe/curl openssl x509 -req -in /opt
 You could also use the `openssl s_client` to connect to nginx if you want to follow the protocol more closely. A possible invocation thus would be for example:
 
 ```
-docker run --network nginx-test -it openquantumsafe/curl openssl s_client -connect oqs-nginx:4433
+docker run --rm --network nginx-test -it openquantumsafe/curl openssl s_client -connect oqs-nginx:4433
 ```
 
 After successful session establishment, issue the command 'GET /' on the resultant command line to retrieve the contents of the nginx root page.
@@ -146,11 +146,11 @@ For further options, refer to the [openssl s_client documentation](https://www.o
 *Note:* Should you fail to see the actual web server contents in the `openssl s_client` output, you may want to add the option `-ign_eof` to the command to see it, i.e., issue this command:
 
 ```
-docker run --network nginx-test -it openquantumsafe/curl sh -c "echo 'GET /' | openssl s_client -connect oqs-nginx:4433 -ign_eof" 
+docker run --rm --network nginx-test -it openquantumsafe/curl sh -c "echo 'GET /' | openssl s_client -connect oqs-nginx:4433 -ign_eof" 
 ```
 
 
-### docker -name and --rm options
+### docker --name and --rm options
 
 To ease rapid startup and teardown, we strongly recommend using the docker [--name](https://docs.docker.com/engine/reference/commandline/run/#assign-name-and-allocate-pseudo-tty---name--it) and automatic removal option via [--rm](https://docs.docker.com/engine/reference/commandline/run/).
 
@@ -193,7 +193,7 @@ Validating that all works as desired can be done by retrieving a document using 
 
 ```
 # Give curl access to CA certificate via bind-mount
-docker run -v `pwd`/server-pki:/opt/tmp -it openquantumsafe/curl \
+docker run --rm -v `pwd`/server-pki:/opt/tmp -it openquantumsafe/curl \
            curl --cacert /opt/tmp/CA.crt https://nginx.server.my.org:4433
 ```
 
@@ -201,4 +201,4 @@ Again, if you don't have your own server and want to test on a local machine, st
 
 ## Disclaimer
 
-[THIS IS NOT FIT FOR PRODUCTIVE USE](https://github.com/open-quantum-safe/liboqs#limitations-and-security).
+[THIS IS NOT FIT FOR PRODUCTION USE](https://github.com/open-quantum-safe/liboqs#limitations-and-security).
