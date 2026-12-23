@@ -28,14 +28,10 @@ jobs:
 
       - name: Push multiarch image to ghcr.io
         run: |
-          docker manifest create ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }} \
-            --amend ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }}-x86_64 \
-            --amend ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }}-arm64 &&
-          docker manifest push ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }}
+          IMAGE="ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }}"
+          docker buildx imagetools create -t "$IMAGE" "$IMAGE-x86_64" "$IMAGE-arm64"
 
       - name: Push multiarch image to DockerHub
         run: |
-          docker manifest create openquantumsafe/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }} \
-            --amend openquantumsafe/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }}-x86_64 \
-            --amend openquantumsafe/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }}-arm64 &&
-          docker manifest push openquantumsafe/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }}
+          IMAGE="openquantumsafe/${{ inputs.image_name }}:${{ inputs.release_tag || 'latest' }}"
+          docker buildx imagetools create -t "$IMAGE" "$IMAGE-x86_64" "$IMAGE-arm64"
