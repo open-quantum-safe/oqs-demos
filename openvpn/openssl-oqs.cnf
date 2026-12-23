@@ -1,0 +1,28 @@
+# OpenSSL configuration for the OpenVPN demo image.
+config_diagnostics = 1
+openssl_conf = openssl_init
+
+[openssl_init]
+providers = provider_sect
+ssl_conf = ssl_sect
+
+[provider_sect]
+default = default_sect
+oqsprovider = oqsprovider_sect
+
+[default_sect]
+activate = 1
+
+[oqsprovider_sect]
+activate = 1
+
+[ssl_sect]
+system_default = system_default_sect
+
+[system_default_sect]
+Groups = @KEM_ALGLIST@
+
+[req]
+distinguished_name = req_distinguished_name
+
+[req_distinguished_name]
