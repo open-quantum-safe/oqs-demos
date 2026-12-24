@@ -1,66 +1,74 @@
-This directory contains a Dockerfile that builds [Mosquitto](https://mosquitto.org) using OpenSSL v3 using the [OQS provider](https://github.com/open-quantum-safe/oqs-provider), which allows `Moquitto` to negotiate quantum-safe keys and use quantum-safe authentication in TLS 1.3.
+# Running the Mosquitto demo manually
 
-## Suggested use
+Build the image from the `mosquitto` directory. The commands below use this locally built image; they do not depend on a published image.
 
-To communicate between the server(broker) and the client(publisher and subscriber), a quantum-safe crypto client program is required.
-
-### In a docker network
-
-We can use docker network to do a simple test. A docker network named "mosquitto-test":
-
-Create a docker network and specify a network segment
-```bash
-docker network create --subnet=174.18.0.0/16 mosquitto-test
+```sh
+docker build -t oqs-mosquitto .
+docker network create oqs-mosquitto-demo
 ```
 
-Run a Mosquitto MQTT broker
-```bash
-docker run --network mosquitto-test --ip 174.18.0.2 -it --rm --name oqs-mosquitto-broker -e "BROKER_IP=174.18.0.2" -e "EXAMPLE=broker-start.sh" oqs-mosquitto
+Open three terminals. Start the broker in the first terminal:
+
+```sh
+docker run --name oqs-mosquitto-broker --network oqs-mosquitto-demo --network-alias broker \
+  -e BROKER_IP=broker -e TLS_GROUPS=frodo640aes -e EXAMPLE=broker-start.sh \
+  oqs-mosquitto
 ```
 
-Then run a Mosquitto MQTT subscriber
-```bash
-docker run --network mosquitto-test --ip 174.18.0.3 -it --rm --name oqs-mosquitto-subscriber -e "BROKER_IP=174.18.0.2" -e "SUB_IP=174.18.0.3" -e "EXAMPLE=subscriber-start.sh" oqs-mosquitto
+The broker listens on port 8883 and requires a client certificate. Its certificate has `broker` as a DNS subject alternative name. Start the subscriber in the second terminal:
+
+```sh
+docker run --name oqs-mosquitto-subscriber --network oqs-mosquitto-demo \
+  -e BROKER_IP=broker -e TLS_GROUPS=frodo640aes -e EXAMPLE=subscriber-start.sh \
+  oqs-mosquitto
 ```
 
-Finally run a Mosquitto MQTT publisher
-```bash
-docker run --network mosquitto-test --ip 174.18.0.4 -it --rm --name oqs-mosquitto-publisher -e "BROKER_IP=174.18.0.2" -e "PUB_IP=174.18.0.4" -e "EXAMPLE=publisher-start.sh" oqs-mosquitto
+Publish one message in the third terminal:
+
+```sh
+docker run --name oqs-mosquitto-publisher --network oqs-mosquitto-demo \
+  -e BROKER_IP=broker -e TLS_GROUPS=frodo640aes -e EXAMPLE=publisher-start.sh \
+  oqs-mosquitto
 ```
 
-According to these steps, we can do a simple MQTT test including a broker, a subscriber, and a publisher. If you want to do more experiments, you can use other options below.
+The subscriber should print `test/sensor1 Hello world.` and exit. The clients use the demo CA to verify the broker certificate and its `broker` hostname; the broker requires client certificates. All three containers use TLS 1.3. Docker DNS resolves `broker` on this network, so no fixed container IP addresses are needed.
 
-By the way, the docker image has already generated a CA certificate and a CA key at build time. You can create the CA certificate and CA key yourself.
+Clean up before repeating the manual example:
 
-## Other usage options
-
-### Authentication algorithm
-
-This mosquitto image is capable of supporting all quantum-safe signature algorithms listed [here](https://github.com/open-quantum-safe/oqs-provider#algorithms). If you want to control with algorithm is actually used, you can set an environment variable when running the Docker container, e.g., requesting the dilithium5 variant:
-
-```bash
-docker run -it --rm --name oqs-mosquitto-demo -p 8883:8883 -e "BROKER_IP=<ip-name-of-broker-testmachine>" -e "SIG_ALG=dilithium5" oqs-mosquitto
+```sh
+docker rm -f oqs-mosquitto-publisher oqs-mosquitto-subscriber oqs-mosquitto-broker
+docker network rm oqs-mosquitto-demo
 ```
 
-### Set the TLS_DEFAULT_GROUPS
+## Choosing algorithms
 
-`TLS_DEFAULT_GROUPS` is an environment variable that allows selection of QSC KEMs. This supports the colon-separated list of KEM algorithms. You can only select either the complete list or subset of what was defined in `KEM_ALGLIST` when the docker image was built.
+`TLS_GROUPS` must be set on **all three** peers when you override the image default. It accepts a colon-separated OpenSSL group list and overrides the default from the `KEM_ALGLIST` build argument. To force one group, use a single name such as `frodo640aes`. A successful connection with several allowed groups does not establish which one was negotiated. Check supported group names in the [oqs-provider algorithm list](https://github.com/open-quantum-safe/oqs-provider/blob/main/ALGORITHMS.md); each peer must support at least one group in common.
 
-### Change Mosquitto instructions or configurations
+The certificate signature algorithm is set by `SIG_ALG` when building the image. The default is `mayo2`. To use another supported signature, build a new image, then repeat the commands above with that image:
 
-There are three shell scripts(broker-start.sh, publisher-start.sh, and subscriber-start.sh) that can be used in this directory. Use subscriber as an example:
-
-```bash
-docker run -it --rm --name oqs-mosquitto-demo -p 8883:8883 -e "BROKER_IP=<ip-name-of-broker-testmachine>" -e "EXAMPLE=subscriber-start.sh" oqs-mosquitto
+```sh
+docker build --build-arg SIG_ALG=falcon512 -t oqs-mosquitto-falcon .
 ```
 
-If you want to change Mosquitto's instructions, you can modify instructions to what you want in these scripts. If you also want to change Mosquitto broker's configuration file, you can modify this to what you want in 'broker-start.sh'.
+Use `oqs-mosquitto-falcon` in place of `oqs-mosquitto` in each run command. The image creates its demo CA at build time. Each running container creates its own certificate with the same signature algorithm. Changing `SIG_ALG` only at `docker run` time would leave the CA signed with the build-time algorithm. Use `docker run --rm oqs-mosquitto-falcon openssl list -signature-algorithms` to inspect available signature names.
 
-### Set the IP address of the machine
+To check a selected group and signature end to end, run the repeatable test from the `mosquitto` directory after building the image:
 
-There are three environment variables(BROKER_IP, PUB_IP, and SUB_IP) that can be set when running the Docker container.
+```sh
+sh ./test.sh oqs-mosquitto-falcon falcon512 frodo640aes
+```
 
-### docker -name and --rm options
+The first argument is the image, the second is the signature used at build time, and the third is one TLS group. For the default build, `sh ./test.sh` uses `oqs-mosquitto`, `mayo2`, and `frodo640aes`. The test checks provider loading, certificate chain and purpose, broker hostname, a TLS 1.3 handshake restricted to the selected group, and MQTT delivery. It cleans up its own containers and network.
 
-To ease rapid startup and teardown, we strongly recommend using the docker [--name](https://docs.docker.com/engine/reference/commandline/run/#assign-name-and-allocate-pseudo-tty---name--it) and automatic removal option [--rm](https://docs.docker.com/engine/reference/commandline/run/).
+## Configuration and common errors
 
+* `BROKER_IP` is the broker's DNS name or IPv4 address. Set it to the same reachable name on the broker and clients. It is included in the broker certificate as a subject alternative name. The examples use `broker` on a named Docker network.
+* `PUB_IP` and `SUB_IP` set the publisher and subscriber certificate common names; they default to `publisher` and `subscriber`.
+* `EXAMPLE` selects `broker-start.sh`, `subscriber-start.sh`, or `publisher-start.sh`. The image defaults to the broker script.
+* **Certificate or hostname verification error:** Check that all containers use the same image and that the client `BROKER_IP` matches the name in the broker certificate. Recreate containers after changing `BROKER_IP`.
+* **TLS handshake error with custom groups:** Give all peers a shared supported group. The test accepts one group so it can prove which one was negotiated.
+* **Container name already in use:** Run the cleanup commands above before starting another manual demo.
+
+## Demo key handling
+
+The image contains the unencrypted demo CA private key so each container can issue a certificate independently. Anyone with access to the image can read that key. Keep this example on a trusted local network. [This demo is not fit for production use](https://github.com/open-quantum-safe/liboqs#limitations-and-security).
