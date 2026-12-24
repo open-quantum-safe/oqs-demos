@@ -85,7 +85,7 @@ jobs:
           path: mosquitto-scan-results.sarif
 
       - name: Test post-quantum TLS and MQTT delivery
-        run: sh mosquitto/test.sh oqs-mosquitto
+        run: sh mosquitto/test.sh oqs-mosquitto mayo2 frodo640aes
 
       - name: Push Docker image to registries
         if: env.push == 'true'

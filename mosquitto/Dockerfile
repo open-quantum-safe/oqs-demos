@@ -36,8 +36,6 @@ ARG EXAMPLE=broker-start.sh
 # First stage: the full build image:
 FROM ubuntu:24.04 AS builder
 
-# Set timezone
-ARG TZ=Europe/London
 ENV DEBIAN_FRONTEND=noninteractive
 
 ARG OPENSSL_TAG
@@ -48,6 +46,7 @@ ARG LIBOQS_BUILD_DEFINES
 ARG KEM_ALGLIST
 ARG MOSQUITTO_TAG
 ARG MAKE_DEFINES
+ENV TLS_GROUPS=${KEM_ALGLIST}
 
 # Update image and install all prerequisites
 RUN apt update && apt install -y build-essential \
@@ -95,9 +94,9 @@ WORKDIR /opt/oqs-provider
 RUN ln -s ../openssl . && \
     cmake -DOPENSSL_ROOT_DIR=${INSTALLDIR} -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${INSTALLDIR} -S . -B _build && \
     cmake --build _build  && cp _build/lib/oqsprovider.so ${INSTALLDIR}/lib64/ossl-modules && \
-    sed -i "s/default = default_sect/default = default_sect\noqsprovider = oqsprovider_sect/g" /opt/oqssa/ssl/openssl.cnf && \
-    sed -i "s/\[default_sect\]/\[default_sect\]\nactivate = 1\n\[oqsprovider_sect\]\nactivate = 1\n/g" /opt/oqssa/ssl/openssl.cnf && \
-    sed -i "s/providers = provider_sect/providers = provider_sect\nssl_conf = ssl_sect\n\n\[ssl_sect\]\nsystem_default = system_default_sect\n\n\[system_default_sect\]\nGroups = ${KEM_ALGLIST}\n/g" /opt/oqssa/ssl/openssl.cnf
+    test -f ${INSTALLDIR}/lib64/ossl-modules/oqsprovider.so
+COPY openssl-oqs.cnf ${INSTALLDIR}/ssl/openssl.cnf
+RUN openssl list -providers | grep -q oqsprovider
 
 # Build and install Mosquitto
 WORKDIR /opt/mosquitto
@@ -112,6 +111,8 @@ RUN apt update && apt install -y libcjson1
 
 ARG SIG_ALG
 ENV SIG_ALG=${SIG_ALG}
+ARG KEM_ALGLIST
+ENV TLS_GROUPS=${KEM_ALGLIST}
 ARG BROKER_IP
 ENV BROKER_IP=${BROKER_IP}
 ARG PUB_IP
@@ -148,7 +149,10 @@ ENV OPENSSL_MODULES=${INSTALLDIR}/lib64/ossl-modules
 ENV PATH="/usr/local/bin:/usr/local/sbin:${INSTALLDIR}/bin:$PATH"
 
 # Generate the CA key and the cert
-RUN openssl req -x509 -new -newkey $SIG_ALG -keyout /test/CA.key -out /test/CA.crt -nodes -subj "/O=test-ca" -days 3650
+RUN openssl req -x509 -new -newkey "$SIG_ALG" -keyout /test/CA.key -out /test/CA.crt -nodes \
+    -subj "/CN=oqs-mosquitto-demo CA" -days 3650 \
+    -addext 'basicConstraints = critical,CA:TRUE' \
+    -addext 'keyUsage = critical,keyCertSign,cRLSign'
 
 # Run the broker and clients without root privileges.
 RUN useradd --system --user-group --uid 1883 --shell /usr/sbin/nologin mosquitto && \
